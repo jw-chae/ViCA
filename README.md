@@ -14,7 +14,7 @@
 [Citation](#-citation)
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Demo](https://img.shields.io/badge/Demo-numpy_only-013243?style=for-the-badge&logo=numpy&logoColor=white)](#-quick-start)
+[![Demo](https://img.shields.io/badge/Demo-CPU-013243?style=for-the-badge)](#-quick-start)
 [![Labels](https://img.shields.io/badge/Labels-none-8B7BFF?style=for-the-badge)](#-how-it-works)
 [![Paper](https://img.shields.io/badge/Paper-arXiv_soon-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white)](#-citation)
 [![License](https://img.shields.io/badge/License-Apache_2.0-4F8DFF?style=for-the-badge)](LICENSE)
