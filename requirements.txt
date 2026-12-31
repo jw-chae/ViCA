@@ -1,7 +1,4 @@
-# demo.py and calibrate.py
 numpy>=1.26
-scipy>=1.15
-# image feature extraction (vica.py and run.py)
+# only for features from images (run.py)
 torch>=2.5
-torchvision>=0.20
-pillow>=11
+pillow>=10

@@ -1,69 +1,62 @@
-"""Reproduce Table 3, Table 4 (MVTec AD / VisA), Eq. (1), and FPR@90% recall on CPU.
+"""One threshold for all products, before and after ViCA.
 
     python demo.py
+
+scores/*.npz hold the image scores of several detectors and, for every test image, the indices of
+its nearest normal images (`neighbors`, computed by nearest_normals in vica.py). The images of
+MVTec AD and VisA are in sorted file order, category by category.
 """
 from pathlib import Path
 
 import numpy as np
 
-import calibrate as C
-
-ROOT = Path(__file__).resolve().parent / "scores"
+from vica import standardize, top2
 
 
-def run_benchmark(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    data = dict(np.load(ROOT / f"{name}.npz"))
-    detectors = [str(d) for d in data["detectors"]]
-    ref = data["ref"]
-    test = data["test"]
-    ref_cat = data["ref_category"]
-    test_cat = data["test_category"]
-    y = data["test_label"].astype(bool)
-    nb_idx = data["neighbor_idx"]
-    nb_dist = data["neighbor_dist"]
+def false_positive_rate(scores, label, recall=90):
+    """Share of normal images flagged by the highest threshold that finds `recall` percent of the defects."""
+    defects = np.sort(scores[label])[::-1]
+    threshold = defects[-(-recall * len(defects) // 100) - 1]
+    return np.mean(scores[~label] >= threshold)
 
-    cal = C.vica_from_neighbors(test, ref, nb_idx, nb_dist, weighted=False)
-    cal_w = C.vica_from_neighbors(test, ref, nb_idx, nb_dist, weighted=True)
-    grp = C.group_standardize(test, ref, test_cat, ref_cat)
 
-    print(f"\n=== {name.upper()} (pooled across {len(data['categories'])} categories) ===")
-    print(f"{'Detector':12s} | {'Baseline (AUC/AP/F1)':22s} | {'ViCA (AUC/AP/F1)':22s} | "
-          f"{'Weighted':8s} | {'Label':8s} | {'FPR@90 (raw->ViCA)':18s}")
-    print("-" * 105)
+def auroc(scores, label):
+    """Probability that a defect scores higher than a normal image; ties count half."""
+    normal, defects = np.sort(scores[~label]), scores[label]
+    return np.mean([np.searchsorted(normal, defects, side) for side in ("left", "right")]) / len(normal)
 
-    fprs = []
-    aucs_u, aucs_w = [], []
-    for i, det in enumerate(detectors):
-        r_auc, r_ap, r_f1 = 100 * C.auroc(test[i], y), 100 * C.average_precision(test[i], y), 100 * C.f1_max(test[i], y)
-        v_auc, v_ap, v_f1 = 100 * C.auroc(cal[i], y), 100 * C.average_precision(cal[i], y), 100 * C.f1_max(cal[i], y)
-        w_auc = 100 * C.auroc(cal_w[i], y)
-        g_auc = 100 * C.auroc(grp[i], y)
-        fr = 100 * C.fpr_at_recall(test[i], y, 90)
-        fv = 100 * C.fpr_at_recall(cal[i], y, 90)
-        fg = 100 * C.fpr_at_recall(grp[i], y, 90)
-        fprs.append((fr, fv, fg))
-        aucs_u.append(v_auc)
-        aucs_w.append(w_auc)
-        print(f"{det:12s} | {r_auc:6.2f} / {r_ap:5.2f} / {r_f1:5.2f} | "
-              f"{v_auc:6.2f} / {v_ap:5.2f} / {v_f1:5.2f} | {w_auc:8.2f} | {g_auc:8.2f} | "
-              f"{fr:5.2f}% -> {fv:5.2f}%")
 
-    pooled, w_in, a_in, a_cross = C.decompose_pairs(test[5], test_cat, y)
-    _, _, v_in, v_cross = C.decompose_pairs(cal[5], test_cat, y)
-    print(f"Mean AUROC: ViCA={np.mean(aucs_u):.2f}%, ViCA-weighted={np.mean(aucs_w):.2f}%")
-    print(f"Eq. (1) Dinomaly: within-pair share w={100*w_in:.1f}%, "
-          f"A_in/A_cross {100*a_in:.2f}/{100*a_cross:.2f}% -> {100*v_in:.2f}/{100*v_cross:.2f}%")
-    return np.array(fprs), np.array(aucs_u), np.array(aucs_w)
+METRICS = {"FPR at 90% recall": false_positive_rate, "AUROC": auroc}
+
+
+def report(title, detectors, before, after, label, metrics=METRICS):
+    """Print each metric (%) before and after calibration. Scores are [images, detectors]."""
+    print(f"\n{title:18s}" + "".join(f"{name:>19s}" for name in metrics))
+    print(" " * 18 + f"{'before':>11s}{'after':>8s}" * len(metrics))
+    rows = [[100 * metric(s, label) for metric in metrics.values() for s in pair] for pair in zip(before.T, after.T)]
+    for name, row in zip(detectors, rows):
+        print_row(name, row)
+    return rows
+
+
+def print_row(name, row):
+    print(f"{name:18s}" + "".join(f"{v:{8 if i % 2 else 11}.2f}" for i, v in enumerate(row)))
+
+
+def load(name):
+    data = np.load(Path(__file__).parent / "scores" / f"{name}.npz")
+    before, normal, neighbors = data["test_scores"], data["normal_scores"], data["neighbors"]
+    after = np.stack([standardize(t, n, neighbors) for t, n in zip(before.T, normal.T)], axis=1)
+    return data, before, after
 
 
 if __name__ == "__main__":
-    all_fpr = []
-    for ds in ("mvtec", "visa"):
-        f, _, _ = run_benchmark(ds)
-        all_fpr.append(f)
-    fpr = np.concatenate(all_fpr, axis=0)
-    raw, cal, grp = fpr.mean(axis=0)
-    improved = int((fpr[:, 1] < fpr[:, 0]).sum())
-    print(f"\n=== SUMMARY ACROSS ALL {len(fpr)} SETTINGS (MVTec AD + VisA) ===")
-    print(f"Mean FPR@90% recall: Baseline {raw:.2f}% -> ViCA {cal:.2f}% "
-          f"(product label: {grp:.2f}%), reduced in {improved}/{len(fpr)} settings")
+    rows = []
+    for name in ("mvtec", "visa"):
+        data, before, after = load(name)
+        rows += report(name, data["detectors"], before, after, data["label"])
+    print_row("mean of both", np.mean(rows, axis=0))
+
+    data, before, after = load("real_iad")  # five views per item, one score per item
+    before, after = (np.stack([top2(s, data["item"]) for s in scores.T], axis=1) for scores in (before, after))
+    report("real_iad", data["detectors"], before, after, data["item_label"], {"AUROC": auroc})

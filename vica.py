@@ -1,104 +1,88 @@
-"""ViCA feature extractor (frozen DINOv2-B/14 2x2 spatial grid) and calibrator."""
-from __future__ import annotations
+"""ViCA: calibrate image-level anomaly scores with visually similar normal images.
 
-from pathlib import Path
-from typing import Sequence
+    vica = ViCA().fit(normal_images, normal_scores)
+    calibrated = vica.calibrate(test_images, test_scores)
+
+The scores may come from any detector. Images are given as file paths or as a feature matrix.
+No product, camera or defect label is used, and the detector is not changed.
+
+If the detector keeps normal images in a memory, compute the score of a normal image without
+that image in the memory (and without the other views of the same item, if there are several).
+Otherwise the image finds itself and its score is too low.
+"""
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-import torch
-import torch.nn.functional as F
-from PIL import Image
-from torch.utils.data import DataLoader, Dataset
-from torchvision import transforms
 
-import calibrate as C
-
-
-class _ImageDataset(Dataset):
-    def __init__(self, paths: Sequence[str | Path], tf: transforms.Compose) -> None:
-        self.paths = [str(p) for p in paths]
-        self.tf = tf
-
-    def __len__(self) -> int:
-        return len(self.paths)
-
-    def __getitem__(self, idx: int) -> torch.Tensor:
-        with Image.open(self.paths[idx]) as im:
-            return self.tf(im.convert("RGB"))
+EPS = 1e-12
 
 
 class ViCA:
-    """Extract 2x2 pooled DINOv2-B/14 features and calibrate scalar anomaly scores."""
+    def __init__(self, dinov2=None, device=None):
+        """`dinov2` is a local clone of facebookresearch/dinov2. Without it torch.hub downloads the code."""
+        self.dinov2, self.device, self.encoder = dinov2, device, None
 
-    def __init__(
-        self,
-        dinov2: str | Path | None = None,
-        device: str | torch.device | None = None,
-        batch_size: int = 64,
-    ) -> None:
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-        self.batch_size = batch_size
-        self.model = torch.hub.load(
-            str(dinov2) if dinov2 else "facebookresearch/dinov2",
-            "dinov2_vitb14",
-            source="local" if dinov2 else "github",
-        ).eval().to(self.device)
-        self.tf = transforms.Compose([
-            transforms.Resize((448, 448), antialias=True),
-            transforms.CenterCrop(392),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-        ])
-        self.ref_features: np.ndarray | None = None
-        self.ref_scores: np.ndarray | None = None
-
-    @torch.inference_mode()
-    def extract_features(self, paths: Sequence[str | Path]) -> np.ndarray:
-        """Return unit-length `(N, 3072)` spatial-grid descriptors for a list of images."""
-        dl = DataLoader(_ImageDataset(paths, self.tf), batch_size=self.batch_size, shuffle=False, num_workers=0)
-        out = []
-        for xb in dl:
-            xb = xb.to(self.device)
-            b = xb.shape[0]
-            fd = self.model.forward_features(xb)
-            ptoks = fd["x_norm_patchtokens"].float()
-            g = int(round(ptoks.shape[1] ** 0.5))
-            grid = ptoks.view(b, g, g, -1).permute(0, 3, 1, 2)
-            p2 = F.adaptive_avg_pool2d(grid, (2, 2)).permute(0, 2, 3, 1).reshape(b, -1)
-            out.append(F.normalize(p2, p=2, dim=-1).cpu().numpy().astype(np.float32))
-        return np.concatenate(out, axis=0)
-
-    def fit(self, ref_images: Sequence[str | Path], ref_scores: np.ndarray) -> "ViCA":
-        """Store normal reference descriptors and detector scores."""
-        self.ref_features = self.extract_features(ref_images)
-        self.ref_scores = np.asarray(ref_scores, dtype=np.float64)
+    def fit(self, normal_images, normal_scores):
+        self.normal_features, self.normal_scores = self.features(normal_images), normal_scores
         return self
 
-    def calibrate(
-        self,
-        test_images: Sequence[str | Path],
-        test_scores: np.ndarray,
-        m: int | None = None,
-        weighted: bool = False,
-        bandwidth_k: int = 16,
-    ) -> np.ndarray:
-        """Calibrate test image scores without product or camera labels."""
-        if self.ref_features is None or self.ref_scores is None:
-            raise RuntimeError("Call fit() before calibrate().")
-        te_features = self.extract_features(test_images)
-        return C.vica(
-            test_scores, self.ref_scores, te_features, self.ref_features,
-            m=m, weighted=weighted, bandwidth_k=bandwidth_k,
-        )
+    def calibrate(self, test_images, test_scores):
+        neighbors = nearest_normals(self.features(test_images), self.normal_features)
+        return standardize(test_scores, self.normal_scores, neighbors)
 
-    def calibrate_items(
-        self,
-        test_images: Sequence[str | Path],
-        test_scores: np.ndarray,
-        item_ids: Sequence[str],
-        rule: str = "top2",
-        weighted: bool = False,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Calibrate view scores and pool them into one score per physical item."""
-        cal = self.calibrate(test_images, test_scores, weighted=weighted)
-        return C.pool_views(cal, np.asarray(item_ids), rule=rule)
+    def features(self, images, batch=64):
+        """Unit-length features [images, 3072]: DINOv2 ViT-B/14 patch tokens averaged on a 2x2 grid."""
+        if isinstance(images, np.ndarray) and images.ndim == 2:
+            images = images.astype(np.float32)
+            return images / np.linalg.norm(images, axis=1, keepdims=True)
+        import torch
+        import torch.nn.functional as F
+        if self.encoder is None:
+            self.device = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
+            self.encoder = torch.hub.load(self.dinov2 or "facebookresearch/dinov2", "dinov2_vitb14",
+                                          source="local" if self.dinov2 else "github").eval().to(self.device)
+        mean, std = torch.tensor([[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]], device=self.device)
+        out = []
+        with torch.inference_mode(), ThreadPoolExecutor(8) as pool:
+            for i in range(0, len(images), batch):
+                x = torch.from_numpy(np.stack(list(pool.map(load_image, images[i:i + batch])))).to(self.device)
+                x = ((x.float() / 255 - mean) / std).permute(0, 3, 1, 2)
+                tokens = self.encoder.forward_features(x)["x_norm_patchtokens"]
+                cells = F.adaptive_avg_pool2d(tokens.transpose(1, 2).unflatten(2, (28, 28)), 2)
+                out.append(F.normalize(cells.permute(0, 2, 3, 1).flatten(1), dim=1).cpu().numpy())
+        # Half precision as in the paper's experiments. The rounding decides between almost equally similar images.
+        return np.concatenate(out).astype(np.float16).astype(np.float32)
+
+
+def load_image(path):
+    """Resize to 448 x 448 and keep the central 392 x 392 pixels."""
+    from PIL import Image
+    with Image.open(path) as image:
+        image = image.convert("RGB").resize((448, 448), Image.Resampling.BICUBIC)
+    return np.array(image.crop((28, 28, 420, 420)))
+
+
+def nearest_normals(test_features, normal_features):
+    """Indices [T, M] of the M normal images with the highest cosine similarity to each test image."""
+    n = len(normal_features)
+    m = min(n, 200, max(16, round(0.2 * n)))
+    parts = np.array_split(test_features, len(test_features) // 2000 + 1)
+    return np.concatenate([np.argpartition(-(part @ normal_features.T), m - 1, axis=1)[:, :m] for part in parts])
+
+
+def standardize(test_scores, normal_scores, neighbors):
+    """Subtract the mean of the neighbors' normal scores and divide by their standard deviation.
+
+    Scores are [images] or [images, detectors]."""
+    local = np.asarray(normal_scores, float)[neighbors]
+    return (np.asarray(test_scores, float) - local.mean(1)) / np.maximum(local.std(1), EPS)
+
+
+def top2(scores, item):
+    """Score of an item seen in two or more views: the mean of its two highest view scores.
+
+    `item` holds the item index 0, 1, ... of every image."""
+    order = np.lexsort((scores, item))                              # items together, highest view last
+    last = np.flatnonzero(np.diff(np.asarray(item)[order], append=-1))
+    scores = np.asarray(scores)[order]
+    return (scores[last] + scores[last - 1]) / 2

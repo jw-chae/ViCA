@@ -1,5 +1,3 @@
 __pycache__/
 *.pyc
-*.pth
-*.npz
-!scores/*.npz
+*.csv

@@ -1,70 +1,41 @@
-"""Calibrate detector anomaly scores stored in CSV files using ViCA.
+"""Calibrate the scores of your own detector.
 
-Example:
-    python run.py --ref ref.csv --test test.csv --out calibrated.csv
-    python run.py --ref ref.csv --test test.csv --item-col item_id --rule top2 --out items.csv
+    python run.py --data <root> --scores scores.csv --out calibrated.csv
 
-Expected CSV columns:
-    `image` (path to image file) and `score` (raw detector anomaly score).
-    Optional `--item-col` groups multiple views of the same physical item after calibration.
+scores.csv has the columns `path` (relative to <root>) and one or more columns of anomaly scores,
+one per detector. Images in a folder named train are the normal images, all others are test images.
 """
-from __future__ import annotations
-
 import argparse
 import csv
 from pathlib import Path
 
 import numpy as np
 
-import calibrate as C
+from demo import report
 from vica import ViCA
 
-
-def load_csv(path: Path, image_col: str, score_col: str, item_col: str | None = None):
-    images, scores, items = [], [], []
-    with path.open("r", encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            images.append(row[image_col])
-            scores.append(float(row[score_col]))
-            if item_col is not None:
-                items.append(row[item_col])
-    return images, np.asarray(scores, dtype=np.float64), items if item_col is not None else None
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--ref", type=Path, required=True, help="CSV of normal training images and reference scores")
-    p.add_argument("--test", type=Path, required=True, help="CSV of test images and raw scores")
-    p.add_argument("--out", type=Path, required=True, help="Output CSV path")
-    p.add_argument("--image-col", default="image")
-    p.add_argument("--score-col", default="score")
-    p.add_argument("--item-col", default=None, help="Optional item ID column for multi-view pooling")
-    p.add_argument("--rule", choices=("top2", "max", "mean"), default="top2")
-    p.add_argument("--weighted", action="store_true", help="Use distance-weighted neighbors (Eq. 5)")
-    p.add_argument("--dinov2", type=Path, default=None, help="Optional local clone of facebookresearch/dinov2")
-    p.add_argument("--batch-size", type=int, default=64)
-    args = p.parse_args()
-
-    ref_imgs, ref_scores, _ = load_csv(args.ref, args.image_col, args.score_col)
-    test_imgs, test_scores, items = load_csv(args.test, args.image_col, args.score_col, args.item_col)
-
-    calibrator = ViCA(dinov2=args.dinov2, batch_size=args.batch_size).fit(ref_imgs, ref_scores)
-    cal_scores = calibrator.calibrate(test_imgs, test_scores, weighted=args.weighted)
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        if items is not None:
-            unique_ids, pooled = C.pool_views(cal_scores, np.asarray(items), rule=args.rule)
-            writer.writerow([args.item_col, "score"])
-            for uid, sc in zip(unique_ids, pooled):
-                writer.writerow([uid, f"{sc:.8f}"])
-        else:
-            writer.writerow([args.image_col, "raw_score", "vica_score"])
-            for img, rs, cs in zip(test_imgs, test_scores, cal_scores):
-                writer.writerow([img, f"{rs:.8f}", f"{cs:.8f}"])
-    print(f"Wrote calibrated scores to {args.out}")
-
-
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", type=Path, required=True, help="folder that holds the images")
+    parser.add_argument("--scores", required=True, help="csv file: path,<detector>,...")
+    parser.add_argument("--out", default="calibrated.csv", help="calibrated scores of the test images")
+    parser.add_argument("--dinov2", help="local clone of facebookresearch/dinov2 (default: torch.hub)")
+    args = parser.parse_args()
+
+    with open(args.scores, newline="") as f:
+        header, *rows = csv.reader(f)
+    normal = [r for r in rows if "train" in Path(r[0]).parts]
+    test = [r for r in rows if "train" not in Path(r[0]).parts]
+    raw = np.array([r[1:] for r in test], float)
+
+    vica = ViCA(args.dinov2).fit([args.data / r[0] for r in normal], np.array([r[1:] for r in normal], float))
+    calibrated = vica.calibrate([args.data / r[0] for r in test], raw)
+
+    with open(args.out, "w", newline="") as f:
+        csv.writer(f).writerows([header] + [[r[0], *s] for r, s in zip(test, calibrated)])
+    print(f"{len(normal)} normal and {len(test)} test images, calibrated scores in {args.out}")
+
+    # In MVTec-style folders the name of the parent folder tells which test images are normal.
+    label = np.array([Path(r[0]).parent.name != "good" for r in test])
+    if label.any() and not label.all():
+        report("detector", header[1:], raw, calibrated, label)
