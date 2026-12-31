@@ -31,8 +31,8 @@ METRICS = {"FPR at 90% recall": false_positive_rate, "AUROC": auroc}
 
 def report(title, detectors, before, after, label, metrics=METRICS):
     """Print each metric (%) before and after calibration. Scores are [images, detectors]."""
-    print(f"\n{title:18s}" + "".join(f"{name:>19s}" for name in metrics))
-    print(" " * 18 + f"{'before':>11s}{'after':>8s}" * len(metrics))
+    print(f"\n{title:32s}" + "".join(f"{name:>19s}" for name in metrics))
+    print(" " * 32 + f"{'before':>11s}{'after':>8s}" * len(metrics))
     rows = [[100 * metric(s, label) for metric in metrics.values() for s in pair] for pair in zip(before.T, after.T)]
     for name, row in zip(detectors, rows):
         print_row(name, row)
@@ -40,7 +40,7 @@ def report(title, detectors, before, after, label, metrics=METRICS):
 
 
 def print_row(name, row):
-    print(f"{name:18s}" + "".join(f"{v:{8 if i % 2 else 11}.2f}" for i, v in enumerate(row)))
+    print(f"{name:32s}" + "".join(f"{v:{8 if i % 2 else 11}.2f}" for i, v in enumerate(row)))
 
 
 def load(name):

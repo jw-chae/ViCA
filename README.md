@@ -23,7 +23,7 @@
 
 <img src="assets/demo.webp" alt="Scores of all VisA test images before and after ViCA, with one threshold for twelve products" width="100%">
 
-<sub>Every dot is one VisA test image. Before ViCA, each product has its own score range and normal boards and gums end up above the threshold (yellow). After ViCA, the ranges line up.</sub>
+<sub>Every dot is one VisA test image, scored by ProCon with DINOv3 ViT-B/16. Before ViCA, each product has its own score range and normal boards and gums end up above the threshold (yellow). After ViCA, the ranges line up.</sub>
 
 </div>
 
@@ -36,7 +36,7 @@
 <td width="50%" valign="top">
 
 ### 🎚️ One threshold for the whole line
-With a single threshold that finds 90% of the defects, the share of flagged normal images falls **from 28.2% to 13.0%**, averaged over seven detectors on MVTec AD and VisA.
+With a single threshold that finds 90% of the defects, the share of flagged normal images falls **from 28.2% to 13.0%**, averaged over seven detectors on MVTec AD and VisA (ProCon with five encoders, Dinomaly and INP-Former).
 
 </td>
 <td width="50%" valign="top">
@@ -77,35 +77,35 @@ The repository ships the image scores of all detectors on MVTec AD, VisA and Rea
 <br>
 
 ```
-mvtec               FPR at 90% recall              AUROC
-                       before   after     before   after
-DINOv2                  11.13    3.85      95.99   97.36
-DINOv3                  16.06    7.49      95.64   97.14
-CLIP                    41.76   10.71      90.14   96.20
-Supervised              51.39   15.20      86.13   94.89
-WRN50                   45.18   20.34      88.78   93.64
-Dinomaly                 0.86    1.07      98.24   98.90
-INP-Former               1.07    0.86      97.82   99.16
+mvtec                             FPR at 90% recall              AUROC
+                                     before   after     before   after
+ProCon, DINOv2 ViT-B/14               11.13    3.85      95.99   97.36
+ProCon, DINOv3 ViT-B/16               16.06    7.49      95.64   97.14
+ProCon, CLIP ViT-B/16                 41.76   10.71      90.14   96.20
+ProCon, supervised ViT-B/16           51.39   15.20      86.13   94.89
+ProCon, WideResNet-50                 45.18   20.34      88.78   93.64
+Dinomaly, DINOv2 ViT-B/14              0.86    1.07      98.24   98.90
+INP-Former, DINOv2 ViT-B/14            1.07    0.86      97.82   99.16
 
-visa                FPR at 90% recall              AUROC
-                       before   after     before   after
-DINOv2                  20.17   11.33      93.32   95.96
-DINOv3                  22.35   11.33      92.85   96.11
-CLIP                    45.74   20.06      87.51   93.52
-Supervised              64.86   23.80      83.08   92.01
-WRN50                   46.57   45.95      82.33   84.77
-Dinomaly                12.58    4.47      95.80   98.26
-INP-Former              14.86    5.20      95.55   98.06
-mean of both            28.18   12.98      91.66   95.43
+visa                              FPR at 90% recall              AUROC
+                                     before   after     before   after
+ProCon, DINOv2 ViT-B/14               20.17   11.33      93.32   95.96
+ProCon, DINOv3 ViT-B/16               22.35   11.33      92.85   96.11
+ProCon, CLIP ViT-B/16                 45.74   20.06      87.51   93.52
+ProCon, supervised ViT-B/16           64.86   23.80      83.08   92.01
+ProCon, WideResNet-50                 46.57   45.95      82.33   84.77
+Dinomaly, DINOv2 ViT-B/14             12.58    4.47      95.80   98.26
+INP-Former, DINOv2 ViT-B/14           14.86    5.20      95.55   98.06
+mean of both                          28.18   12.98      91.66   95.43
 
-real_iad                        AUROC
-                       before   after
-ProCon                  92.61   96.91
-PatchCore               90.58   95.55
-AnomalyDINO             93.85   96.43
-Patch 1-NN (CLIP)       84.63   91.93
-ProCon, 896 px          92.52   97.16
-Dinomaly                87.16   94.20
+real_iad                                      AUROC
+                                     before   after
+ProCon, DINOv2 ViT-B/14               92.61   96.91
+PatchCore, WideResNet-50              90.58   95.55
+AnomalyDINO, DINOv2 ViT-B/14          93.85   96.43
+Patch 1-NN, CLIP ViT-B/16             84.63   91.93
+ProCon 896 px, DINOv2 ViT-B/14        92.52   97.16
+Dinomaly, DINOv2 ViT-B/14             87.16   94.20
 ```
 
 </details>
@@ -170,42 +170,42 @@ The features come from a frozen DINOv2 ViT-B/14, which `torch.hub` downloads on 
 
 **MVTec AD, all 15 products pooled**
 
-| Detector | AUROC | AP | F1 |
-|:--|:-:|:-:|:-:|
-| DINOv2 | 95.99 → **97.36** | 98.61 → **99.07** | 93.01 → **95.15** |
-| DINOv3 | 95.64 → **97.14** | 98.45 → **99.00** | 92.39 → **94.50** |
-| CLIP | 90.14 → **96.20** | 96.44 → **98.65** | 89.19 → **93.52** |
-| Supervised ViT | 86.13 → **94.89** | 95.02 → **98.22** | 87.81 → **92.12** |
-| WideResNet-50 | 88.78 → **93.64** | 96.06 → **97.66** | 87.28 → **91.56** |
-| Dinomaly | 98.24 → **98.90** | 99.41 → **99.62** | 96.30 → **97.33** |
-| INP-Former | 97.82 → **99.16** | 99.27 → **99.71** | 95.97 → **97.46** |
+| Detector | Encoder | Input | AUROC | AP | F1 |
+|:--|:--|:-:|:-:|:-:|:-:|
+| ProCon | DINOv2 ViT-B/14 | 392 | 95.99 → **97.36** | 98.61 → **99.07** | 93.01 → **95.15** |
+| ProCon | DINOv3 ViT-B/16 | 448 | 95.64 → **97.14** | 98.45 → **99.00** | 92.39 → **94.50** |
+| ProCon | CLIP ViT-B/16 | 448 | 90.14 → **96.20** | 96.44 → **98.65** | 89.19 → **93.52** |
+| ProCon | ViT-B/16, supervised on ImageNet | 448 | 86.13 → **94.89** | 95.02 → **98.22** | 87.81 → **92.12** |
+| ProCon | WideResNet-50, supervised on ImageNet | 224 | 88.78 → **93.64** | 96.06 → **97.66** | 87.28 → **91.56** |
+| Dinomaly | DINOv2 ViT-B/14 with registers | 392 | 98.24 → **98.90** | 99.41 → **99.62** | 96.30 → **97.33** |
+| INP-Former | DINOv2 ViT-B/14 with registers | 392 | 97.82 → **99.16** | 99.27 → **99.71** | 95.97 → **97.46** |
 
 **VisA, all 12 products pooled**
 
-| Detector | AUROC | AP | F1 |
-|:--|:-:|:-:|:-:|
-| DINOv2 | 93.32 → **95.96** | 95.01 → **96.46** | 87.60 → **90.94** |
-| DINOv3 | 92.85 → **96.11** | 94.97 → **96.86** | 86.85 → **90.77** |
-| CLIP | 87.51 → **93.52** | 91.42 → **95.04** | 81.94 → **87.48** |
-| Supervised ViT | 83.08 → **92.01** | 88.43 → **93.86** | 77.52 → **86.58** |
-| WideResNet-50 | 82.33 → **84.77** | 85.65 → **88.36** | 79.23 → **79.63** |
-| Dinomaly | 95.80 → **98.26** | 96.94 → **98.58** | 90.23 → **94.29** |
-| INP-Former | 95.55 → **98.06** | 96.78 → **98.41** | 89.85 → **93.54** |
+| Detector | Encoder | Input | AUROC | AP | F1 |
+|:--|:--|:-:|:-:|:-:|:-:|
+| ProCon | DINOv2 ViT-B/14 | 392 | 93.32 → **95.96** | 95.01 → **96.46** | 87.60 → **90.94** |
+| ProCon | DINOv3 ViT-B/16 | 448 | 92.85 → **96.11** | 94.97 → **96.86** | 86.85 → **90.77** |
+| ProCon | CLIP ViT-B/16 | 448 | 87.51 → **93.52** | 91.42 → **95.04** | 81.94 → **87.48** |
+| ProCon | ViT-B/16, supervised on ImageNet | 448 | 83.08 → **92.01** | 88.43 → **93.86** | 77.52 → **86.58** |
+| ProCon | WideResNet-50, supervised on ImageNet | 224 | 82.33 → **84.77** | 85.65 → **88.36** | 79.23 → **79.63** |
+| Dinomaly | DINOv2 ViT-B/14 with registers | 392 | 95.80 → **98.26** | 96.94 → **98.58** | 90.23 → **94.29** |
+| INP-Former | DINOv2 ViT-B/14 with registers | 392 | 95.55 → **98.06** | 96.78 → **98.41** | 89.85 → **93.54** |
 
 **Real-IAD, all 20 products and five views pooled, one score per item**
 
-| Detector | AUROC | AP | F1 |
-|:--|:-:|:-:|:-:|
-| ProCon | 92.61 → **96.91** | 95.88 → **98.49** | 91.01 → **93.86** |
-| PatchCore | 90.58 → **95.55** | 94.62 → **97.90** | 90.08 → **92.32** |
-| AnomalyDINO | 93.85 → **96.43** | 96.78 → **98.26** | 91.60 → **93.39** |
-| Patch 1-NN (CLIP) | 84.63 → **91.93** | 91.60 → **96.35** | 85.77 → **88.60** |
-| ProCon, 896 px | 92.52 → **97.16** | 96.01 → **98.58** | 90.67 → **94.20** |
-| Dinomaly | 87.16 → **94.20** | 93.77 → **97.24** | 86.07 → **90.83** |
+| Detector | Encoder | Input | AUROC | AP | F1 |
+|:--|:--|:-:|:-:|:-:|:-:|
+| ProCon | DINOv2 ViT-B/14 | 392 | 92.61 → **96.91** | 95.88 → **98.49** | 91.01 → **93.86** |
+| PatchCore | WideResNet-50, supervised on ImageNet | 224 | 90.58 → **95.55** | 94.62 → **97.90** | 90.08 → **92.32** |
+| AnomalyDINO | DINOv2 ViT-B/14 | 448 | 93.85 → **96.43** | 96.78 → **98.26** | 91.60 → **93.39** |
+| Patch 1-NN | CLIP ViT-B/16 | 224 | 84.63 → **91.93** | 91.60 → **96.35** | 85.77 → **88.60** |
+| ProCon | DINOv2 ViT-B/14 | 896 | 92.52 → **97.16** | 96.01 → **98.58** | 90.67 → **94.20** |
+| Dinomaly | DINOv2 ViT-B/14 with registers | 392 | 87.16 → **94.20** | 93.77 → **97.24** | 86.07 → **90.83** |
 
 </details>
 
-<sub>On MVTec AD and VisA, the first five rows are one patch memory for all products with different encoders, and the last two are models trained on all products. The false positive rate is the share of normal images above the highest threshold that finds 90% of the defects.</sub>
+<sub>*Detector* is the method that gives the raw score, *Encoder* its frozen backbone and *Input* the side length of the image in pixels. On MVTec AD and VisA, [ProCon](https://arxiv.org/abs/2607.04894) scores patches with one memory shared by all products, so its five rows differ only in the encoder, and Dinomaly and INP-Former are each one model trained on all products. On Real-IAD, Dinomaly is one model for all products and the others keep one memory per product. Patch 1-NN is the distance to the nearest normal patch. The false positive rate is the share of normal images above the highest threshold that finds 90% of the defects.</sub>
 
 ## 🧠 How it works
 
@@ -213,7 +213,7 @@ The features come from a frozen DINOv2 ViT-B/14, which `torch.hub` downloads on 
 
 <img src="assets/pair.webp" alt="A defective leather and a normal toothbrush have raw scores 0.6954 and 0.6956, and 5.44 and 0.44 after ViCA" width="100%">
 
-<sub>MVTec AD, memory-based detector with DINOv2, one memory for all 15 products.</sub>
+<sub>MVTec AD, ProCon with DINOv2 ViT-B/14, one memory for all 15 products.</sub>
 
 <br>
 
