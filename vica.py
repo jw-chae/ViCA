@@ -1,4 +1,4 @@
-"""ViCA: calibrate image-level anomaly scores with visually similar normal images.
+"""ViCA (View and Category Alignment): calibrate anomaly scores with similar normal images.
 
     vica = ViCA().fit(normal_images, normal_scores)
     calibrated = vica.calibrate(test_images, test_scores)

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/banner.webp" alt="ViCA: one threshold for every product and view" width="100%">
+<img src="assets/banner.webp" alt="ViCA: View and Category Alignment" width="100%">
 
-<br>
+### <ins>Vi</ins>ew and <ins>C</ins>ategory <ins>A</ins>lignment
 
 **Put the scores of any anomaly detector on one scale, so that one threshold fits all products and camera views.**
 
